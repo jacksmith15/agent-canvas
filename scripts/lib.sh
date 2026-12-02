@@ -13,6 +13,7 @@
 #   CANVAS_PORT           Local server port. Default 4817.
 #   CANVAS_PAGES_PROJECT  Cloudflare Pages project for sharing. Default canvases-<user>.
 #   CANVAS_INSTALL        "eager" or "lazy"; see canvas_install_mode below.
+#   CANVAS_SURFACE        "browser" or "artifact"; see canvas_surface below.
 #   CANVAS_HOME           Where the tool is installed (runtime/, scripts/, sdk/). See below.
 #
 # Plugin vs tool. Plugin managers (claude plugin install, agent plugin ...) copy
@@ -160,6 +161,20 @@ canvas_install_mode() {
     *) if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then mode=lazy; else mode=eager; fi ;;
   esac
   printf '%s\n' "$mode"
+}
+
+# Where a finished canvas is shown: "browser" (the local server, opened in a
+# browser tab) or "artifact" (built for the agent to publish as a Claude
+# artifact). CANVAS_SURFACE or the `surface` config key decides; otherwise
+# artifact in Claude Code cloud sessions, where a 127.0.0.1 URL is on a
+# container nobody can browse to, and browser everywhere else.
+canvas_surface() {
+  local surface="${CANVAS_SURFACE:-$(config_get surface)}"
+  case "$surface" in
+    browser | artifact) ;;
+    *) if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then surface=artifact; else surface=browser; fi ;;
+  esac
+  printf '%s\n' "$surface"
 }
 
 ensure_runtime_installed() {

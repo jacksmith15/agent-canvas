@@ -11,6 +11,7 @@
 #   open <file>               Open a canvas in the browser (starts the server if needed)
 #   server start|stop|status  Manage the local canvas server
 #   export <file> [options]   Single-file HTML export (+ --png / --pdf)
+#   artifact <file> [--out <dir>]  Build a canvas for publishing as a Claude artifact
 #   share <file> [options]    Export and publish to Cloudflare Pages
 #   publish <file.html>       Publish an HTML file to Cloudflare Pages
 #   unpublish <alias|url>     Replace a shared canvas with a tombstone
@@ -36,7 +37,7 @@ script_dir="$(cd "$(dirname "$self")" && pwd)"
 . "$script_dir/lib.sh"
 
 usage() {
-  sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 cmd="${1:-}"
@@ -52,6 +53,7 @@ case "$cmd" in
   open) exec "$CANVAS_HOME/scripts/open-canvas.sh" "$@" ;;
   server) exec "$CANVAS_HOME/scripts/canvas-server.sh" "$@" ;;
   export) exec "$CANVAS_HOME/scripts/export-canvas.sh" "$@" ;;
+  artifact) exec "$CANVAS_HOME/scripts/artifact-canvas.sh" "$@" ;;
   share) exec "$CANVAS_HOME/scripts/share-canvas.sh" "$@" ;;
   publish) exec "$CANVAS_HOME/scripts/publish-html.sh" "$@" ;;
   unpublish) exec "$CANVAS_HOME/scripts/publish-html.sh" --unpublish "$@" ;;
@@ -63,6 +65,8 @@ case "$cmd" in
     printf 'theme:          %s\n' "$CANVAS_THEME"
     printf 'port:           %s\n' "$CANVAS_PORT"
     printf 'pages project:  %s\n' "$CANVAS_PAGES_PROJECT"
+    printf 'install:        %s\n' "$(canvas_install_mode)"
+    printf 'surface:        %s\n' "$(canvas_surface)"
     printf 'workspace slug: %s\n' "$(workspace_slug "$PWD")"
     ;;
   setup) exec "$CANVAS_HOME/scripts/setup.sh" "$@" ;;

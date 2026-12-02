@@ -43,6 +43,7 @@ if [ "$(cd "$target" 2>/dev/null && pwd || echo "$target")" != "$SOURCE" ]; then
   tar -C "$SOURCE" \
     --exclude=./.git --exclude=./.github \
     --exclude=./runtime/node_modules --exclude=./runtime/.export-dist --exclude=./runtime/.wrangler \
+    --exclude=./runtime/.artifact-runtime \
     --exclude='./runtime/.server.*' --exclude=./runtime/.canvas-errors.log \
     --exclude=./runtime/.opened-canvases --exclude=./runtime/.published.jsonl \
     -cf - . | tar -C "$target" -xf -

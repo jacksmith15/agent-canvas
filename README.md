@@ -15,6 +15,7 @@ Cursor's IDE can answer with a [**canvas**](https://cursor.com/docs/agent/tools/
 - A post-tool hook type-checks every write and feeds a `Canvas TypeScript check` line back to the agent, so it fixes its own mistakes.
 - The first time a canvas passes, the hook opens it in your browser from a local server with live reload. Later edits appear in the open tab.
 - `canvas export` turns a canvas into one self-contained HTML file (or PNG/PDF); `canvas share` publishes it to Cloudflare Pages behind a readable URL and can withdraw it again.
+- In a Claude Code cloud session, where there is no browser to open, the agent publishes the canvas as a [Claude artifact](#claude-code-cloud-sessions) instead.
 
 Rendering uses a vendored, [Mantine](https://mantine.dev)-backed reimplementation of the `cursor/canvas` component library (from [cursor-canvas-web](https://github.com/thisismydesign/cursor-canvas-web), MIT). It covers the full public API; differences from the IDE renderer are listed under [Fidelity](#fidelity).
 
@@ -41,7 +42,11 @@ That is the whole install. On the first session the plugin's session-start hook 
 
 ### Claude Code cloud sessions
 
-A cloud session starts in a fresh container, so an install at session start would be paid again by every session, including the ones that never draw a canvas. In cloud sessions (detected by `CLAUDE_CODE_REMOTE=true`) the session-start hook therefore installs nothing. It hands the agent the install command instead, and the skill has the agent run it before its first canvas. The post-write hook still installs as a fallback if that step is skipped. Nothing needs configuring.
+Cloud sessions (detected by `CLAUDE_CODE_REMOTE=true`) differ from local ones in two ways, and neither needs configuring.
+
+**The canvas is published as an artifact.** A cloud container has no browser and its `127.0.0.1` server is unreachable, so after a clean check the hook tells the agent to run `canvas artifact <file> --out <dir>` and publish the result with its Artifact tool. The artifact is private until you share it from its Share menu, follows your light or dark setting, and keeps its URL across edits. The build is split so the agent can read what it publishes: a small page and the compiled canvas (`<name>.html`, `<name>.canvas.js`) beside a shared runtime (`canvas-runtime.js`, `canvas-runtime.css`) that is the same for every canvas and is sent only on the first publish.
+
+**The runtime installs on demand.** A cloud session starts in a fresh container, so an install at session start would be paid again by every session, including the ones that never draw a canvas. The session-start hook therefore installs nothing. It hands the agent the install command instead, and the skill has the agent run it before its first canvas. The post-write hook still installs as a fallback if that step is skipped.
 
 To avoid even that one install per session, put it in the cloud environment's [setup script](https://code.claude.com/docs/en/cloud-environments#setup-scripts), whose result is cached and reused by later sessions:
 
@@ -71,6 +76,7 @@ Ask for something that deserves an artifact — "break down last month's error b
 canvas check  <file>          type-check and lint a canvas
 canvas open   <file>          open it in the browser (starts the server if needed)
 canvas export <file> [--png] [--pdf] [--no-fonts]
+canvas artifact <file> [--out <dir>] [--title <text>]   build for publishing as a Claude artifact
 canvas share  <file> [--name <alias>]
 canvas unpublish <alias>      replace a shared canvas with a tombstone page
 canvas list                   what is currently shared
@@ -82,7 +88,7 @@ The server listens on `127.0.0.1:4817`; `/` lists every canvas, `/c/<workspace>/
 
 ## Configuration
 
-Optional, at `~/.config/agent-canvas/config.json`. Environment variables of the same meaning (`CANVAS_ROOT`, `CANVAS_THEME`, `CANVAS_PORT`, `CANVAS_PAGES_PROJECT`, `CANVAS_INSTALL`) take precedence.
+Optional, at `~/.config/agent-canvas/config.json`. Environment variables of the same meaning (`CANVAS_ROOT`, `CANVAS_THEME`, `CANVAS_PORT`, `CANVAS_PAGES_PROJECT`, `CANVAS_INSTALL`, `CANVAS_SURFACE`) take precedence.
 
 ```json
 {
@@ -97,6 +103,7 @@ Optional, at `~/.config/agent-canvas/config.json`. Environment variables of the 
 - **theme** — `cursor` (Cursor's palette, system fonts, follows the OS colour scheme) or `oxide` (a warm dark palette with Merriweather, Raleway and Fira Mono bundled). Add a preset by extending `runtime/src/shim/theme.ts` and `runtime/src/host-theme.ts`.
 - **pagesProject** — Cloudflare Pages project used by `canvas share`; created on first use.
 - **install** — `eager` (the session-start hook installs the runtime) or `lazy` (it is installed when a canvas is first needed). Unset, it is `lazy` in Claude Code cloud sessions and `eager` everywhere else.
+- **surface** — `browser` (the local server, opened in a tab) or `artifact` (built for the agent to publish as a Claude artifact). Unset, it is `artifact` in Claude Code cloud sessions and `browser` everywhere else.
 
 ## Sharing
 
@@ -111,7 +118,7 @@ For a file rather than a link, `canvas export <file>` writes `<canvases dir>/exp
 Two hooks per harness, each a thin adapter over a shared script:
 
 - **Session start** → `hooks/ensure-installed.sh`. Exits in milliseconds when the tool is installed and current; otherwise syncs the plugin checkout into `~/.local/share/agent-canvas/tool` and runs `pnpm install` there. In `lazy` install mode it installs nothing and instead tells the agent the command to run before its first canvas. Cursor's version also exports `CANVAS_HOME` for later hooks.
-- **After a tool call** → `hooks/after-write.sh`. Exits immediately unless the tool wrote a file ending in `.canvas.tsx`, so the cost on ordinary tool calls is one `jq` invocation. For a canvas it runs the type check and, on the first clean result, `canvas open`. It also calls `ensure-installed` first, so a first canvas works even if the session-start hook had not finished.
+- **After a tool call** → `hooks/after-write.sh`. Exits immediately unless the tool wrote a file ending in `.canvas.tsx`, so the cost on ordinary tool calls is one `jq` invocation. For a canvas it runs the type check and, on the first clean result, `canvas open`. It also calls `ensure-installed` first, so a first canvas works even if the session-start hook had not finished. On the `artifact` surface it opens nothing and reports the `canvas artifact` command instead.
 
 Nothing is uploaded or sent anywhere by the hooks.
 
@@ -123,7 +130,7 @@ Same API, different host. Known differences from the Cursor IDE renderer:
 | --- | --- | --- |
 | `useCanvasState` | `.canvas.data.json` sidecar | browser `localStorage`, scoped per canvas |
 | `useCanvasAction` | opens agents/files in the IDE | no-op |
-| `useHostTheme` | live editor theme | configured preset |
+| `useHostTheme` | live editor theme | configured preset; an artifact follows its viewer's light or dark setting |
 | `DiffView` | Shiki syntax highlighting | plain text |
 | Everything | Cursor's first-party components | Mantine 7 reimplementation; close, not pixel-identical |
 
@@ -135,7 +142,7 @@ The official SDK declarations are not redistributed here; `canvas setup` copies 
 skills/agent-canvas/SKILL.md   the skill (Agent Skills format; shared by both harnesses)
 hooks/                         ensure-installed.sh + after-write.sh cores, per-harness adapters and hook configs
 scripts/                       canvas entry point and the scripts behind each subcommand
-runtime/                       Vite host: vendored shim, theme presets, export build
+runtime/                       Vite host: vendored shim, theme presets, export and artifact builds
 sdk/                           cursor/canvas .d.ts (fetched, gitignored)
 examples/demo.canvas.tsx       the upstream component gallery; doubles as the CI smoke test
 .cursor-plugin/ .claude-plugin/ plugin manifests
