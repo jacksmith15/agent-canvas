@@ -50,6 +50,62 @@ jobs:
           # Nothing external may be referenced from the export.
           ! grep -qE '(src|href)="https?://' /tmp/demo.html
 
+      - name: Artifact build of the example
+        run: |
+          scripts/canvas artifact examples/demo.canvas.tsx --out /tmp/artifact --title "Component Gallery" | tee /tmp/artifact.txt
+          for f in demo.html demo.canvas.js canvas-runtime.js canvas-runtime.css; do test -s "/tmp/artifact/$f"; done
+          grep -q 'files: .*"canvas-runtime.js"' /tmp/artifact.txt
+          # The page is a fragment with a static title and nothing external.
+          head -n 1 /tmp/artifact/demo.html | grep -qx '<title>Component Gallery</title>'
+          ! grep -qiE '<(!doctype|html|head|body)' /tmp/artifact/demo.html
+          ! grep -qE '(src|href)="https?://' /tmp/artifact/demo.html
+          # The canvas module imports the shared runtime and nothing else.
+          test "$(grep -E '^import ' /tmp/artifact/demo.canvas.js | grep -vc 'from "./canvas-runtime.js"')" = 0
+          # Every name the canvas imports is one the runtime exports.
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const canvas = readFileSync("/tmp/artifact/demo.canvas.js", "utf8");
+            const runtime = readFileSync("/tmp/artifact/canvas-runtime.js", "utf8");
+            const exported = new Set([...runtime.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop())));
+            const wanted = [...canvas.matchAll(/^import\s*\{([^}]*)\}/gm)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]));
+            const missing = wanted.filter((n) => n && !exported.has(n));
+            if (missing.length) { console.error("runtime does not export:", missing); process.exit(1); }
+          '
+
+      - name: Artifact build edge cases
+        run: |
+          # A spread before an explicit key compiles to createElement from
+          # `react`; that must stay an import of the runtime, not inline React.
+          mkdir -p /tmp/fixture
+          cat >/tmp/fixture/spread-key.canvas.tsx <<'CANVAS'
+          import { Stack, Text } from 'cursor/canvas';
+
+          const ROWS = [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }];
+
+          export default function SpreadKey() {
+            return (
+              <Stack>
+                {ROWS.map((row) => {
+                  const props = { title: row.label };
+                  return <div {...props} key={row.id}><Text>{row.label}</Text></div>;
+                })}
+              </Stack>
+            );
+          }
+          CANVAS
+          scripts/canvas check /tmp/fixture/spread-key.canvas.tsx
+          scripts/canvas artifact /tmp/fixture/spread-key.canvas.tsx --out /tmp/fixture/out | tee /tmp/fixture/first.txt
+          test "$(wc -l </tmp/fixture/out/spread-key.canvas.js)" -lt 40
+          test "$(grep -E '^import ' /tmp/fixture/out/spread-key.canvas.js | grep -vc 'from "./canvas-runtime.js"')" = 0
+          grep -qE '^ *([A-Za-z0-9_$]+ as )?createElement,?$' /tmp/fixture/out/canvas-runtime.js
+          # The canvas-only update is offered only once the directory holds this runtime.
+          ! grep -q 'runtime has not changed' /tmp/fixture/first.txt
+          scripts/canvas artifact /tmp/fixture/spread-key.canvas.tsx --out /tmp/fixture/out | grep -q 'runtime has not changed'
+          CANVAS_THEME=oxide scripts/canvas artifact /tmp/fixture/spread-key.canvas.tsx --out /tmp/fixture/out | grep -q 'new or changed'
+          # An option missing its value is a usage error, not a hang.
+          status=0; timeout 10 scripts/canvas artifact examples/demo.canvas.tsx --title >/dev/null 2>&1 || status=$?; test "$status" = 64
+          status=0; timeout 10 scripts/canvas export examples/demo.canvas.tsx --out >/dev/null 2>&1 || status=$?; test "$status" = 64
+
       - name: Hook adapters respond correctly
         run: |
           printf '{"tool_name":"Read","tool_input":{"path":"x.canvas.tsx"}}' | bash hooks/cursor.sh | grep -qx '{}'
@@ -73,6 +129,20 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q jq
           mkdir -p /tmp/sim/cache /tmp/sim/home
           git archive HEAD | tar -x -C /tmp/sim/cache
+      - name: Cloud session start defers the install and names the command
+        env:
+          HOME: /tmp/sim/home
+          XDG_CONFIG_HOME: /tmp/sim/home/.config
+          XDG_DATA_HOME: /tmp/sim/home/.local/share
+          CLAUDE_PLUGIN_ROOT: /tmp/sim/cache
+          CLAUDE_CODE_REMOTE: "true"
+        run: |
+          out=$(bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null)
+          echo "$out"
+          echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("runtime not installed") and test("hooks/ensure-installed.sh")' >/dev/null
+          test ! -e /tmp/sim/home/.local/share/agent-canvas/tool
+          # The override wins over the cloud default.
+          test "$(CANVAS_INSTALL=eager bash -c '. /tmp/sim/cache/scripts/lib.sh; canvas_install_mode')" = eager
       - name: Session-start hook installs the runtime
         env:
           HOME: /tmp/sim/home
@@ -93,6 +163,7 @@ jobs:
           CLAUDE_PLUGIN_ROOT: /tmp/sim/cache
         run: |
           out=$(bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null); test -z "$out"
+          out=$(CLAUDE_CODE_REMOTE=true bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null); test -z "$out"
       - name: Post-write hook from the cache resolves the managed runtime
         env:
           HOME: /tmp/sim/home
@@ -106,3 +177,19 @@ jobs:
           echo "$out"
           echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("no errors")' >/dev/null
           bash /tmp/sim/home/.local/share/agent-canvas/tool/scripts/canvas server stop || true
+      - name: Artifact surface reports the build command instead of opening
+        env:
+          HOME: /tmp/sim/home
+          XDG_CONFIG_HOME: /tmp/sim/home/.config
+          XDG_DATA_HOME: /tmp/sim/home/.local/share
+          CANVAS_ROOT: /tmp/sim/root
+          CANVAS_SURFACE: artifact
+        run: |
+          canvas=/tmp/sim/home/.local/share/agent-canvas/tool/scripts/canvas
+          out=$(printf '{"tool_name":"Write","tool_input":{"file_path":"/tmp/sim/root/ws/canvases/demo.canvas.tsx"}}' | bash /tmp/sim/cache/hooks/claude.sh)
+          echo "$out"
+          echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("no errors") and test("Canvas surface: artifact") and (test("127.0.0.1") | not)' >/dev/null
+          bash "$canvas" server status | grep -qx 'not running'
+          # The command the hook names builds from the managed install.
+          bash "$canvas" artifact /tmp/sim/root/ws/canvases/demo.canvas.tsx --out /tmp/sim/artifact
+          for f in demo.html demo.canvas.js canvas-runtime.js canvas-runtime.css; do test -s "/tmp/sim/artifact/$f"; done

@@ -3,7 +3,8 @@ name: agent-canvas
 description: >-
   A canvas is a live React app the user opens beside the chat; in a terminal
   agent (Cursor CLI, Claude Code) it is rendered in the browser by a local
-  runtime bundled with this skill. You MUST use a canvas when the agent
+  runtime bundled with this skill, or published as a Claude artifact in a
+  Claude Code cloud session. You MUST use a canvas when the agent
   produces a durable standalone artifact outside the transcript that the user
   may revisit, refine, or share — reports, dashboards, documents, data-heavy
   investigations, or repeatable tools. Especially prefer a canvas when
@@ -15,9 +16,9 @@ description: >-
   any .canvas.tsx file. Inside the Cursor IDE the built-in canvas skill takes
   precedence over this one.
 ---
-A canvas is a single `.canvas.tsx` file written against the `cursor/canvas` API. In the Cursor IDE, Cursor compiles and displays it in a side panel; here, the runtime bundled with this plugin serves it to the browser with live reload. The file format is identical, so canvases written here also open in a current Cursor IDE. Follow the workflow below in order.
+A canvas is a single `.canvas.tsx` file written against the `cursor/canvas` API. In the Cursor IDE, Cursor compiles and displays it in a side panel; here, the runtime bundled with this plugin serves it to the browser with live reload, or, in a Claude Code cloud session where nobody can browse to this machine, builds it for you to publish as a Claude artifact. The file format is identical, so canvases written here also open in a current Cursor IDE. Follow the workflow below in order.
 
-**The `canvas` command.** Every operation below goes through one command, `canvas`. The plugin's session-start hook installs the tool on first use and links `~/.local/bin/canvas`; if `canvas` is not on `PATH`, read `home` from `~/.config/agent-canvas/config.json` and run `<home>/scripts/canvas`. `canvas config` prints `home` — the directory where the tool is installed (`runtime/`, `scripts/`, `sdk/`) — which is not where this `SKILL.md` was loaded from; plugin managers keep the skill in their own cache. `canvas --help` lists the subcommands.
+**The `canvas` command.** Every operation below goes through one command, `canvas`. The plugin installs the tool and links `~/.local/bin/canvas`, either at session start or, in environments that install on demand, when you run the install step in section 2; if `canvas` is not on `PATH`, read `home` from `~/.config/agent-canvas/config.json` and run `<home>/scripts/canvas`. `canvas config` prints `home` — the directory where the tool is installed (`runtime/`, `scripts/`, `sdk/`) — which is not where this `SKILL.md` was loaded from; plugin managers keep the skill in their own cache. `canvas --help` lists the subcommands.
 
 ## Workflow
 
@@ -45,6 +46,8 @@ The trigger is **user intent**, not response shape. Ask: would the user benefit 
 
 ### 2. Write the canvas
 
+**Install the runtime if the session asked you to.** Some environments (Claude Code cloud sessions by default) do not install the runtime at session start, so that sessions which never draw a canvas pay nothing. There the session-start context carries a line beginning `agent-canvas: runtime not installed` or `agent-canvas: runtime out of date`, ending in a command of the form `bash "<plugin root>/hooks/ensure-installed.sh" "<plugin root>"`. Run that exact command once, before anything else in this section; it takes 20-90 s and prints where the tool landed, after which `canvas` and the `sdk/` declarations exist. You may start it in the background while you gather the canvas's data, but let it finish before reading `sdk/` or writing the file. If the context has no such line, the runtime is already installed and there is nothing to do.
+
 **Location.** Canvases live at `<root>/<workspace>/canvases/<name>.canvas.tsx`, where `<root>` is the configured canvas root (`~/.cursor/projects` when it exists, so canvases land where the Cursor IDE also looks) and `<workspace>` is the workspace's absolute path with the leading `/` removed and every `/` replaced by `-` (for example `/home/jane/scraps` → `home-jane-scraps`). Rather than computing this, ask for it: `canvas path <name>` prints the exact file path for the current working directory. Under the Cursor CLI the "Terminals folder" path in your environment is `<root>/<workspace>/terminals`, so its parent is also a reliable answer. Write the file with the write tool directly at that path; the write tool creates the `canvases/` directory if needed, so do not spend turns on `mkdir` or existence checks. Use a descriptive kebab-case filename ending in `.canvas.tsx`; preserve acronym capitalization and lowercase the rest.
 
 **File rules:**
@@ -64,7 +67,7 @@ The trigger is **user intent**, not response shape. Ask: would the user benefit 
 **Component discovery:** prefer built-in `cursor/canvas` components over hand-rolled markup. The public surface (components, hooks, prop types, tokens) is declared in `<home>/sdk/index.d.ts` and its sibling `.d.ts` files, where `<home>` is the installed tool directory from `canvas config` — read them when you need exact exports, prop shapes, or hook signatures rather than guessing. If `sdk/` holds only a README, the declarations were not fetched; `canvas setup` populates it, and until then `<home>/runtime/src/shim/cursor-canvas.tsx` lists every export. Referencing an export that does not exist is the most common error. The type check in step 3 is the final authority: it runs against the renderer actually used here, so if it rejects an export, that export is not available regardless of what the declarations say.
 
 **Host-specific behaviour** (same API, different host):
-- Colours come from the host's configured theme preset, which the user may have changed; `useHostTheme()` tokens, `tone` props and the category `Color` names all resolve to it, which is one more reason never to hardcode colours. `?theme=light|dark` on the canvas URL overrides the scheme.
+- Colours come from the host's configured theme preset, which the user may have changed; `useHostTheme()` tokens, `tone` props and the category `Color` names all resolve to it, which is one more reason never to hardcode colours. `?theme=light|dark` on the local canvas URL overrides the scheme; a published artifact follows its viewer's light or dark setting instead.
 - `useCanvasState` persists to the browser's local storage, scoped per canvas file, rather than to a `.canvas.data.json` sidecar. State survives reloads and server restarts but is per-browser.
 - `useCanvasAction` is a no-op: there is no IDE to receive `openAgent`, `newComposerChat`, or `openFile`. Do not build UI that depends on it.
 - `DiffView` renders plain text without syntax highlighting.
@@ -94,7 +97,17 @@ canvas open <absolute path to .canvas.tsx>
 
 URLs take the form `http://127.0.0.1:<port>/c/<workspace>/<name>` (port 4817 unless configured); the server root lists every canvas on disk.
 
+**Artifact surface.** In a Claude Code cloud session the tool result carries a line beginning `Canvas surface: artifact` in place of a URL. This machine has no browser and its local URL is unreachable for the user, so there the canvas is shown by publishing it as a Claude artifact:
+
+1. Run the command that line gives, adding a title: `canvas artifact <canvas> --out <dir> --title "<name>"`. `<dir>` is a directory for this canvas alone, inside your scratchpad directory if you have one and otherwise inside the working directory; the Artifact tool refuses files anywhere else. `--title` is the artifact's name in the viewer's tab and gallery: two to four words naming this canvas specifically, with no explanation after a dash or colon.
+2. The command writes four files into `<dir>` and prints the Artifact tool parameters for them. Publish with exactly that `file_path`, `root` and `files`. `<name>.html` and `<name>.canvas.js` are small and compiled from your canvas, so read them like your own work; `canvas-runtime.js` and `canvas-runtime.css` are the tool's prebuilt runtime, the same for every canvas.
+3. After each later edit that passes the check, run the same command with the same `--out` and republish the same `file_path`, so the artifact keeps its URL. Use the `files` that run prints: the shorter list (the canvas module alone) when it says the runtime has not changed, and all three files when it says the runtime is new or changed.
+
+Do not start the local server or run `canvas open` on this surface. If you have no Artifact tool, say so and offer `canvas export`, which writes one self-contained HTML file the user can download.
+
 ### 5. Sharing (only when asked)
+
+On the artifact surface the published artifact is already the link. It is private to the user until they share it from the page's Share menu, which you cannot do for them, so when they ask to share, tell them that; use `canvas share` there only if they ask for a Cloudflare link by name. The rest of this section is the local flow.
 
 The local URL works only on this machine. When the user asks to share, send, or publish a canvas — and **only** then; never share as part of creating one — run:
 
@@ -137,11 +150,11 @@ Before returning canvas code, verify:
 
 ## Introducing the canvas
 
-Whenever you mention a canvas to the user — one you created, updated, or want them to open — **always** include a markdown link using the URL reported in the tool result (for example, `[Billing Review](http://127.0.0.1:4817/c/home-jack-scraps/billing-review)`), followed by the file's absolute path in backticks so the user can find the source. Use a short descriptive label as the link text; do not refer to a canvas by name or path alone without the link.
+Whenever you mention a canvas to the user — one you created, updated, or want them to open — **always** include a markdown link using the URL reported in the tool result (for example, `[Billing Review](http://127.0.0.1:4817/c/home-jack-scraps/billing-review)`), or on the artifact surface the artifact URL the publish returned, followed by the file's absolute path in backticks so the user can find the source. Use a short descriptive label as the link text; do not refer to a canvas by name or path alone without the link.
 
 When you create a canvas, add a short note in your chat response with that link:
 
-- **First canvas** — if no other `.canvas.tsx` files exist in the workspace's `canvases/` directory, include one sentence explaining what a canvas is and that it opened in the browser (or, if the hook reported no display, that they need to open the URL).
+- **First canvas** — if no other `.canvas.tsx` files exist in the workspace's `canvases/` directory, include one sentence explaining what a canvas is and that it opened in the browser (or, if the hook reported no display, that they need to open the URL; or, on the artifact surface, that it was published as an artifact).
 - **Unsolicited canvas** — if the user didn't ask for a canvas, include one sentence explaining why you chose it over plain text.
 
 Both can apply at once; one or two sentences total is enough. Skip the intro for subsequent canvases unless you are mentioning that canvas again (still link it).
@@ -153,8 +166,11 @@ Paths below are relative to the installed tool directory, printed by `canvas con
 - **Canvas page is blank or shows an error panel.** The browser reports runtime errors to `runtime/.canvas-errors.log`; read its tail. The error panel on the page shows the same stack trace.
 - **Type check reports an export that the official declarations list.** The renderer is a reimplementation of the SDK (vendored in `runtime/src/shim/`) and may lag it. Use an alternative component; the check output is correct for this host.
 - **`canvas open` fails to start the server.** Read `runtime/.server.log`. Check `canvas server status`; `canvas server stop` then `start` recovers from a stale process. The port is `4817` unless configured.
-- **"runtime is not installed at …".** The session-start hook that installs the tool did not run (plugin installed mid-session) or failed (no Node, no network). Run `<plugin root>/hooks/ensure-installed.sh` to install it now and see any error; a new session also triggers it. The tool is installed to `~/.local/share/agent-canvas/tool`, never into the plugin cache.
+- **"runtime is not installed at …".** Either the environment installs on demand and the install step in section 2 was skipped, or the session-start hook that installs the tool did not run (plugin installed mid-session) or failed (no Node, no network). Run `<plugin root>/hooks/ensure-installed.sh` to install it now and see any error. The tool is installed to `~/.local/share/agent-canvas/tool`, never into the plugin cache.
 - **Sharing fails with "not logged in to Cloudflare".** Sharing needs a one-time `wrangler login` (the command prints the exact invocation) or `CLOUDFLARE_API_TOKEN` in the environment, plus `jq`. The Pages project (`canvases-<user>` by default) is created automatically on first use; if that name is taken, set `pagesProject` in the config file or `CANVAS_PAGES_PROJECT` in the environment.
 - **Shared link gives a TLS error or shows stale content.** Right after the project is first created, Cloudflare takes a few minutes to issue the project's wildcard certificate; links fail to connect until then. After any publish or unpublish the alias can take up to a minute to switch. Both resolve on their own; tell the user to retry shortly rather than re-running.
+- **Published artifact shows "Failed to load <name>".** The message under it is the cause. A missing-file or failed-fetch error means a file is unpublished; an export that `canvas-runtime.js` "does not provide" means the published runtime is older than the canvas module, so rebuild and republish all three files.
+- **Published artifact is blank.** The page loads `./<name>.canvas.js` and `./canvas-runtime.js` by relative path, so all three files named in the first-publish `files` must have been published with the `root` the command printed. Rebuild with `canvas artifact` and republish with the full `files`.
+- **`Canvas surface: artifact` appears but the user is at this machine (or the reverse).** The surface is `artifact` when `CLAUDE_CODE_REMOTE=true` and `browser` otherwise; `CANVAS_SURFACE` or the `surface` config key overrides it, and `canvas config` shows the effective value.
 - **No `Canvas TypeScript check` line after edits.** The post-tool hook is not loaded: the plugin was installed mid-session (hooks load at session start), or it was never registered (`canvas install cursor` / `canvas install claude` registers it without the plugin system). Run `canvas check` and `canvas open` manually in the meantime.
 - **Canvas did not auto-open although the check passed.** The hook opens each canvas once; it remembers which it has surfaced in `runtime/.opened-canvases`. Delete the canvas's line there (or run `canvas open`) to open it again.

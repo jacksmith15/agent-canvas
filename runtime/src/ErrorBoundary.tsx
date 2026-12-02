@@ -16,9 +16,12 @@ export function ErrorPanel({ title, path, error }: ErrorPanelProps) {
       <h1 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 8px' }}>{title}</h1>
       <p style={{ margin: '0 0 16px', opacity: 0.7 }}>{path}</p>
       <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{stack ?? message}</pre>
-      <p style={{ marginTop: 16, opacity: 0.7 }}>
-        This error was also written to the runtime&apos;s <code>.canvas-errors.log</code>.
-      </p>
+      {/* Only the dev server has the endpoint that writes the log (report-error.ts). */}
+      {import.meta.env.DEV && (
+        <p style={{ marginTop: 16, opacity: 0.7 }}>
+          This error was also written to the runtime&apos;s <code>.canvas-errors.log</code>.
+        </p>
+      )}
     </div>
   );
 }

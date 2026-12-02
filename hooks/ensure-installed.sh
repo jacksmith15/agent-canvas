@@ -2,18 +2,30 @@
 # Make sure the tool is installed, installing or updating it from a plugin
 # checkout when it is not.
 #
-# Usage: ensure-installed.sh [<plugin-root>]
+# Usage: ensure-installed.sh [--session-start] [<plugin-root>]
 #
-# Called by the session-start hooks and, as a fallback, by the post-write hook.
+# Called by the session-start hooks (with --session-start), by the agent when
+# the skill's install step applies, and, as a fallback, by the post-write hook.
 # Fast path (no output, exit 0): the config points at an installed tool that is
 # either a developer checkout or a managed install already at this plugin's
 # version. Otherwise the plugin checkout is synced into the managed location
 # (~/.local/share/agent-canvas/tool) and its runtime installed, which takes a
 # while the first time. Prints one status line when it did something.
+#
+# With --session-start, an install that is due is deferred when the install
+# mode is "lazy" (see canvas_install_mode in lib.sh): nothing is installed, and
+# the one line printed is the command that installs it, for the agent to run
+# before its first canvas.
 set -uo pipefail
 
 # shellcheck source=../scripts/lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)/lib.sh"
+
+session_start=0
+if [ "${1:-}" = "--session-start" ]; then
+  session_start=1
+  shift
+fi
 
 plugin_root="${1:-$(cd "$(dirname "$(real_path "${BASH_SOURCE[0]}")")/.." && pwd)}"
 plugin_root="$(cd "$plugin_root" && pwd)"
@@ -31,8 +43,15 @@ if [ -n "$home" ] && is_tool_home "$home" && runtime_installed_at "$home"; then
     exit 0
   fi
   action="updated to $plugin_version"
+  pending="out of date (the plugin is at $plugin_version)"
 else
   action="installed"
+  pending="not installed"
+fi
+
+if [ "$session_start" -eq 1 ] && [ "$(canvas_install_mode)" = "lazy" ]; then
+  echo "agent-canvas: runtime $pending; this environment installs it on demand. Before writing the first canvas, run: bash \"$plugin_root/hooks/ensure-installed.sh\" \"$plugin_root\" (20-90 s, needs Node and network)."
+  exit 0
 fi
 
 # Serialise concurrent bootstraps (session start and a first write can race).

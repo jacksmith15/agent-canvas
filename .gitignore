@@ -1,6 +1,7 @@
 # Runtime dependencies and build output
 runtime/node_modules/
 runtime/.export-dist/
+runtime/.artifact-runtime/
 runtime/.wrangler/
 
 # Local state written by the scripts and hooks

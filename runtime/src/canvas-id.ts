@@ -13,7 +13,19 @@ function isSafeSegment(segment: string): boolean {
   return segment.length > 0 && segment !== '.' && segment !== '..' && !segment.includes('/');
 }
 
+let hostedCanvasPath: string | null = null;
+
+/**
+ * Artifact builds share one runtime between canvases, so nothing is baked in
+ * at build time and the URL belongs to the artifact viewer; the page names the
+ * canvas when it mounts it.
+ */
+export function setHostedCanvasPath(path: string): void {
+  hostedCanvasPath = path;
+}
+
 export function currentCanvasPath(): string | null {
+  if (hostedCanvasPath !== null) return hostedCanvasPath;
   // Single-file exports carry their canvas with them; the URL says nothing.
   if (typeof __CANVAS_EXPORT_PATH__ === 'string') return __CANVAS_EXPORT_PATH__;
 

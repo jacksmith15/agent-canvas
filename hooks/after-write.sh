@@ -7,7 +7,9 @@
 # a `.canvas.tsx`; otherwise:
 #   1. Run the canvas type check (the "Canvas TypeScript check" line).
 #   2. The first time the canvas passes, open it in the browser and report the
-#      URL; on later clean checks just report the URL.
+#      URL; on later clean checks just report the URL. Where the surface is
+#      "artifact" (see canvas_surface in lib.sh), report the command that
+#      builds it for publishing instead.
 # Prints plain text for the harness adapter to wrap; always exits 0 with no
 # output when there is nothing to say.
 set -uo pipefail
@@ -37,7 +39,12 @@ context="$("$CANVAS_HOME/scripts/canvas-check.sh" "$path" 2>&1)" || check_status
 [ -n "$install_note" ] && context="$install_note"$'\n'"$context"
 
 if [ "$check_status" -eq 0 ]; then
-  if canvas_was_opened "$path"; then
+  if [ "$(canvas_surface)" = "artifact" ]; then
+    # Nobody can browse to this machine, and a hook cannot publish, so hand
+    # the agent the build command. It picks the directory because the Artifact
+    # tool only publishes from its working directory or scratchpad.
+    context="$context"$'\n'"Canvas surface: artifact. To show this canvas (or its latest edit), run: \"$CANVAS_HOME/scripts/canvas\" artifact \"$path\" --out <a directory for this canvas inside your scratchpad, or else your working directory> and publish what it prints with the Artifact tool."
+  elif canvas_was_opened "$path"; then
     context="$context"$'\n'"Canvas URL: $(canvas_url_for "$path")"
   else
     # First clean check: surface it. open-canvas.sh starts the server if

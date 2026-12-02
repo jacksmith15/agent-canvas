@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Canvases publish as Claude artifacts in Claude Code cloud sessions, where the local server's URL is unreachable. `canvas artifact <file> --out <dir>` builds a page fragment and the compiled canvas beside a shared, cached runtime (`canvas-runtime.js`, `canvas-runtime.css`), and prints the Artifact tool parameters. The post-write hook reports that command instead of opening a browser, and the skill has the agent publish and republish. The artifact follows its viewer's light or dark setting, and a canvas that fails to load shows the error rather than a blank page.
+- `canvas export` and `canvas artifact` report an option that is missing its value instead of hanging.
+- The error panel mentions `.canvas-errors.log` only on the local server, which is the only host that writes it.
+- `surface` config key / `CANVAS_SURFACE` (`browser` or `artifact`) overrides the default.
+- On-demand install in Claude Code cloud sessions. Every cloud session starts in a fresh container, so the session-start install was paid by sessions that never drew a canvas. When `CLAUDE_CODE_REMOTE=true` the session-start hook now installs nothing and gives the agent the install command, which the skill has it run before its first canvas; the post-write hook remains the fallback. Local sessions are unchanged.
+- `install` config key / `CANVAS_INSTALL` (`eager` or `lazy`) overrides the default for either harness.
+- A cloud environment setup script can pre-install the runtime (`scripts/setup.sh --into ~/.local/share/agent-canvas/tool`); the hooks then find it and do nothing. See the README.
+
 ## 0.2.1
 
 - Sharing reports the concrete URL. Cloudflare assigns a suffixed project host (e.g. `canvases-jane-17n.pages.dev`) when `<project>.pages.dev` is already taken by another account; the published and unpublished URLs are now read from wrangler's deploy output instead of being composed from the project name, and `canvas unpublish` accepts any `*.pages.dev` URL.
