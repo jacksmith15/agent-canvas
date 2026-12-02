@@ -12,6 +12,7 @@
 #   CANVAS_THEME          "cursor" (default) or "oxide".
 #   CANVAS_PORT           Local server port. Default 4817.
 #   CANVAS_PAGES_PROJECT  Cloudflare Pages project for sharing. Default canvases-<user>.
+#   CANVAS_INSTALL        "eager" or "lazy"; see canvas_install_mode below.
 #   CANVAS_HOME           Where the tool is installed (runtime/, scripts/, sdk/). See below.
 #
 # Plugin vs tool. Plugin managers (claude plugin install, agent plugin ...) copy
@@ -144,6 +145,21 @@ ensure_node() {
     . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
   fi
   command -v node >/dev/null 2>&1
+}
+
+# When the runtime gets installed: "eager" (by the session-start hook) or
+# "lazy" (on first use: the skill's install step, or the first canvas write).
+# CANVAS_INSTALL or the `install` config key decides; otherwise lazy in Claude
+# Code cloud sessions, where every fresh container would pay for an eager
+# install whether or not it ever draws a canvas, and eager everywhere else,
+# where the install happens once per machine.
+canvas_install_mode() {
+  local mode="${CANVAS_INSTALL:-$(config_get install)}"
+  case "$mode" in
+    eager | lazy) ;;
+    *) if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then mode=lazy; else mode=eager; fi ;;
+  esac
+  printf '%s\n' "$mode"
 }
 
 ensure_runtime_installed() {

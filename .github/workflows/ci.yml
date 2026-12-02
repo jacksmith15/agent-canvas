@@ -73,6 +73,20 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q jq
           mkdir -p /tmp/sim/cache /tmp/sim/home
           git archive HEAD | tar -x -C /tmp/sim/cache
+      - name: Cloud session start defers the install and names the command
+        env:
+          HOME: /tmp/sim/home
+          XDG_CONFIG_HOME: /tmp/sim/home/.config
+          XDG_DATA_HOME: /tmp/sim/home/.local/share
+          CLAUDE_PLUGIN_ROOT: /tmp/sim/cache
+          CLAUDE_CODE_REMOTE: "true"
+        run: |
+          out=$(bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null)
+          echo "$out"
+          echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("runtime not installed") and test("hooks/ensure-installed.sh")' >/dev/null
+          test ! -e /tmp/sim/home/.local/share/agent-canvas/tool
+          # The override wins over the cloud default.
+          test "$(CANVAS_INSTALL=eager bash -c '. /tmp/sim/cache/scripts/lib.sh; canvas_install_mode')" = eager
       - name: Session-start hook installs the runtime
         env:
           HOME: /tmp/sim/home
@@ -93,6 +107,7 @@ jobs:
           CLAUDE_PLUGIN_ROOT: /tmp/sim/cache
         run: |
           out=$(bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null); test -z "$out"
+          out=$(CLAUDE_CODE_REMOTE=true bash /tmp/sim/cache/hooks/claude-session-start.sh </dev/null); test -z "$out"
       - name: Post-write hook from the cache resolves the managed runtime
         env:
           HOME: /tmp/sim/home
