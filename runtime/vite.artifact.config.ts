@@ -13,9 +13,9 @@ import { canvasTheme, themeBundlesFonts } from './host-env';
  *                                  canvas-runtime.js + canvas-runtime.css. The
  *                                  same for every canvas, so the script caches it.
  *   CANVAS_ARTIFACT_PART=canvas    compiles CANVAS_ARTIFACT_FILE into
- *                                  <name>.canvas.js, with `cursor/canvas` and
- *                                  the JSX runtime left as imports of
- *                                  ./canvas-runtime.js.
+ *                                  <name>.canvas.js, with `cursor/canvas`,
+ *                                  the JSX runtime and `react` left as
+ *                                  imports of ./canvas-runtime.js.
  *
  *   CANVAS_ARTIFACT_OUT    output directory (required)
  *   CANVAS_ARTIFACT_FONTS  "0" to leave the self-hosted fonts out of the runtime
@@ -85,7 +85,11 @@ function canvasConfig(): UserConfig {
     throw new Error(`CANVAS_ARTIFACT_FILE must be an absolute path to an existing .canvas.tsx (got: ${canvasFile ?? 'unset'})`);
   }
   const name = basename(canvasFile).replace(/\.canvas\.tsx$/, '');
-  const external = ['cursor/canvas', 'react/jsx-runtime'];
+  // `react` itself is here although canvases may not import it: the automatic
+  // JSX transform falls back to `createElement` from `react` for a spread
+  // followed by an explicit key, and unless that import is external React's
+  // whole production build is inlined into the canvas module.
+  const external = ['cursor/canvas', 'react/jsx-runtime', 'react'];
   return {
     ...shared,
     plugins: [react()],

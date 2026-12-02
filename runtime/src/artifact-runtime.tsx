@@ -22,11 +22,14 @@ import { DEFAULT_COLOR_SCHEME, hostCssVariables, hostTheme } from './host-theme'
  * publishes them, and lets a republish send only the canvas module.
  *
  * So this module must export everything a compiled canvas can import: the
- * whole `cursor/canvas` surface and the automatic JSX runtime. The page then
+ * whole `cursor/canvas` surface, the automatic JSX runtime, and the one
+ * `react` export that transform falls back to. The page then
  * calls `mountCanvas` with the canvas's default export.
  */
 export * from './cursor-canvas';
 export { Fragment, jsx, jsxs } from 'react/jsx-runtime';
+// What compiled JSX can import from `react` itself; see vite.artifact.config.ts.
+export { createElement } from 'react';
 
 type Scheme = 'light' | 'dark';
 

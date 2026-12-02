@@ -30,12 +30,22 @@ want_pdf=0
 size="1280x1800"
 fonts=1
 
+# An option that takes a value must have one; `shift 2` with one argument left
+# fails without shifting, which would loop forever.
+need_value() {
+  if [ "$2" -lt 2 ]; then
+    echo "export-canvas: $1 needs a value" >&2
+    usage >&2
+    exit 64
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --out) out="${2:-}"; shift 2 ;;
+    --out) need_value "$1" $#; out="$2"; shift 2 ;;
     --png) want_png=1; shift ;;
     --pdf) want_pdf=1; shift ;;
-    --size) size="${2:-}"; shift 2 ;;
+    --size) need_value "$1" $#; size="$2"; shift 2 ;;
     --no-fonts) fonts=0; shift ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "export-canvas: unknown option $1" >&2; usage >&2; exit 64 ;;
